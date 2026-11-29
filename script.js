@@ -1354,244 +1354,6 @@ function initMenuSoon() {
 
 initMenuSoon();
 
-function initSquishCursor() {
-  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const frameSelector = "iframe[data-portfolio-cursor-frame]";
-  const frames = document.querySelectorAll(frameSelector);
-  const frameBindings = new Map();
-  const passiveCapture = { passive: true, capture: true };
-  const EASE = 0.38;
-  let el = null;
-  let label = null;
-  let rafId = 0;
-  let leaveFrameId = 0;
-  let mx = 0;
-  let my = 0;
-  let x = 0;
-  let y = 0;
-  let sx = 1;
-  let sy = 1;
-  let rot = 0;
-  let seeded = false;
-  let pointerDocument = null;
-  let soon = false;
-  let interactive = false;
-  let pointerDown = false;
-  let holdUntil = 0;
-
-  const canUseCursor = () => finePointer.matches && !reducedMotion.matches;
-  const isDragging = () => document.body.classList.contains("is-holding-review") || (pointerDown && Boolean(document.querySelector(
-    ".showcase.is-dragging, .case-gallery__viewport.is-dragging",
-  )));
-  const setSoon = (next) => {
-    if (!el || next === soon) return;
-    soon = next;
-    if (soon) {
-      el.style.setProperty("--soon-width", Math.ceil(label.scrollWidth) + "px");
-      holdUntil = 0;
-    } else holdUntil = performance.now() + 260;
-    el.classList.toggle("is-coming-soon", soon);
-  };
-  function paintTarget(target) {
-    if (!el) return;
-    const dragging = isDragging();
-    setSoon(!dragging && Boolean(target?.closest?.('[data-cursor="soon"]')));
-    const control = target?.closest?.("a[href], button, [role=button], [role=menuitem]");
-    const prototypeControl = target?.ownerDocument !== document && target?.closest?.(".voyage-chart-hit, .chart-resizer");
-    interactive = Boolean(prototypeControl || (control && !control.matches(":disabled, [aria-disabled=true]")));
-    el.classList.toggle("is-link", interactive && !soon && !dragging);
-  }
-  const loop = () => {
-    if (!canUseCursor()) { teardown(); return; }
-    const dx = mx - x;
-    const dy = my - y;
-    x += dx * EASE;
-    y += dy * EASE;
-    const dragging = isDragging();
-    const link = interactive && !soon && !dragging;
-    el.classList.toggle("is-link", link);
-    if (soon || link || dragging || performance.now() < holdUntil) {
-      rot = 0;
-      sx = 1;
-      sy = 1;
-    } else {
-      const speed = Math.min(Math.hypot(dx, dy) / 44, 1.1);
-      if (speed > 0.02) rot = Math.atan2(dy, dx) * 180 / Math.PI;
-      sx += (1 + speed - sx) * 0.18;
-      sy += (1 - speed * 0.78 - sy) * 0.18;
-    }
-    el.style.transform = "translate3d(" + (x - 8) + "px," + (y - 8) + "px,0) rotate(" + rot + "deg) scale(" + sx + "," + sy + ")";
-    rafId = requestAnimationFrame(loop);
-  };
-  const showPointer = (clientX, clientY, target) => {
-    sync();
-    if (!el) return;
-    cancelAnimationFrame(leaveFrameId);
-    if (target?.matches?.(frameSelector) && !frameBindings.has(target)) {
-      onLeave();
-      return;
-    }
-    mx = clientX;
-    my = clientY;
-    pointerDocument = target?.ownerDocument ?? document;
-    paintTarget(target);
-    if (!seeded) { x = mx; y = my; seeded = true; }
-    el.classList.add("is-visible");
-  };
-  const onMove = (event) => {
-    if (event.pointerType === "touch") return;
-    showPointer(event.clientX, event.clientY, targetAtPoint(event.clientX, event.clientY, event.target));
-  };
-  const onLeave = () => {
-    el?.classList.remove("is-visible", "is-link");
-    setSoon(false);
-    seeded = false;
-    pointerDocument = null;
-    interactive = false;
-  };
-  const deferLeave = (source) => {
-    // The other document can receive the same crossing before the next paint.
-    cancelAnimationFrame(leaveFrameId);
-    leaveFrameId = requestAnimationFrame(() => {
-      if (pointerDocument === source) onLeave();
-    });
-  };
-  const onBlur = () => {
-    // Focusing a control in the embedded document still counts as page focus.
-    window.setTimeout(() => { if (!document.hasFocus()) onLeave(); }, 0);
-  };
-  const teardown = () => {
-    cancelAnimationFrame(rafId);
-    el?.remove();
-    el = null;
-    label = null;
-    seeded = false;
-    pointerDocument = null;
-    soon = false;
-    interactive = false;
-    document.documentElement.classList.remove("has-squish-cursor");
-    for (const { root } of frameBindings.values()) root.classList.remove("has-portfolio-cursor");
-  };
-  const setup = () => {
-    if (el) return;
-    el = document.createElement("div");
-    el.className = "squish-cursor";
-    el.setAttribute("aria-hidden", "true");
-    const dot = document.createElement("span");
-    dot.className = "squish-cursor__dot";
-    label = document.createElement("span");
-    label.className = "squish-cursor__label";
-    label.textContent = "Coming soon";
-    dot.append(label);
-    const svgNamespace = "http://www.w3.org/2000/svg";
-    const triangle = document.createElementNS(svgNamespace, "svg");
-    triangle.classList.add("squish-cursor__triangle");
-    triangle.setAttribute("viewBox", "0 0 18 20");
-    triangle.setAttribute("focusable", "false");
-    const path = document.createElementNS(svgNamespace, "path");
-    path.setAttribute("d", "M1 1 L1 18 L16 11 Z");
-    triangle.append(path);
-    el.append(dot, triangle);
-    document.body.append(el);
-    document.documentElement.classList.add("has-squish-cursor");
-    for (const { root } of frameBindings.values()) root.classList.add("has-portfolio-cursor");
-    rafId = requestAnimationFrame(loop);
-  };
-  const sync = () => canUseCursor() ? setup() : teardown();
-
-  function targetAtPoint(clientX, clientY, target = document.elementFromPoint(clientX, clientY)) {
-    const binding = frameBindings.get(target);
-    if (!binding) return target;
-    const rect = target.getBoundingClientRect();
-    if (!rect.width || !rect.height) return target;
-    return binding.document.elementFromPoint(
-      (clientX - rect.left) * target.clientWidth / rect.width,
-      (clientY - rect.top) * target.clientHeight / rect.height,
-    );
-  }
-
-  const refreshTarget = () => {
-    if (!seeded) return;
-    const target = targetAtPoint(mx, my);
-    if (target?.matches?.(frameSelector) && !frameBindings.has(target)) onLeave();
-    else paintTarget(target);
-  };
-
-  function connectFrame(frame) {
-    const previous = frameBindings.get(frame);
-    if (previous) {
-      previous.controller.abort();
-      previous.root.classList.remove("has-portfolio-cursor");
-      frameBindings.delete(frame);
-    }
-
-    const child = frame.contentDocument;
-    const root = child?.documentElement;
-    if (!root || child.URL === "about:blank") {
-      refreshTarget();
-      return;
-    }
-
-    const controller = new AbortController();
-    const options = { ...passiveCapture, signal: controller.signal };
-    const forwardPointer = (event) => {
-      if (event.pointerType === "touch") {
-        if (event.type === "pointerdown") onLeave();
-        return;
-      }
-      if (event.type === "pointerdown") pointerDown = true;
-      if (event.type === "pointerup" || event.type === "pointercancel") pointerDown = false;
-      if (event.type === "pointercancel") {
-        deferLeave(child);
-        return;
-      }
-
-      // Iframe events use the unscaled dashboard coordinates even during a drag.
-      const rect = frame.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const clientX = rect.left + event.clientX * rect.width / frame.clientWidth;
-      const clientY = rect.top + event.clientY * rect.height / frame.clientHeight;
-      const hit = document.elementFromPoint(clientX, clientY);
-      const target = hit === frame ? child.elementFromPoint(event.clientX, event.clientY) : targetAtPoint(clientX, clientY, hit);
-      if (target) showPointer(clientX, clientY, target);
-      else deferLeave(pointerDocument);
-    };
-
-    for (const type of ["pointerover", "pointermove", "pointerdown", "pointerup", "pointercancel"]) {
-      child.addEventListener(type, forwardPointer, options);
-    }
-    child.addEventListener("scroll", refreshTarget, options);
-    root.addEventListener("pointerleave", () => deferLeave(child), { passive: true, signal: controller.signal });
-    child.defaultView?.addEventListener("blur", onBlur, { signal: controller.signal });
-    frameBindings.set(frame, { document: child, root, controller });
-    root.classList.toggle("has-portfolio-cursor", Boolean(el));
-    refreshTarget();
-  }
-
-  for (const frame of frames) {
-    frame.addEventListener("load", () => connectFrame(frame));
-    connectFrame(frame);
-  }
-  window.addEventListener("pointermove", onMove, { passive: true });
-  document.documentElement.addEventListener("pointerleave", frames.length ? () => deferLeave(document) : onLeave);
-  document.documentElement.addEventListener("pointerenter", onMove);
-  window.addEventListener("pointerdown", (event) => { pointerDown = true; paintTarget(event.target); }, { passive: true });
-  const release = () => {
-    pointerDown = false;
-    refreshTarget();
-  };
-  window.addEventListener("pointerup", release, { passive: true });
-  window.addEventListener("pointercancel", release, { passive: true });
-  window.addEventListener("scroll", refreshTarget, passiveCapture);
-  window.addEventListener("blur", frames.length ? onBlur : onLeave);
-  finePointer.addEventListener("change", sync);
-  reducedMotion.addEventListener("change", sync);
-  sync();
-}
-
-initSquishCursor();
-
 const WORK_NAV_KEY = "portfolio:work-nav";
 
 function readWorkNav() {
@@ -1877,6 +1639,28 @@ function initCompanyUnderlines() {
 
 initCompanyUnderlines();
 
+async function copyContactEmail(button) {
+  try {
+    await navigator.clipboard.writeText(CONTACT_EMAIL);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = CONTACT_EMAIL;
+    area.setAttribute("readonly", "");
+    area.className = "visually-hidden";
+    document.body.append(area);
+    area.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+      button.focus({ preventScroll: true });
+    }
+  }
+}
+
 function initCopyEmailButtons() {
   const status = document.createElement("p");
   status.className = "visually-hidden";
@@ -1893,21 +1677,7 @@ function initCopyEmailButtons() {
     button.addEventListener("click", async () => {
       if (busy) return;
       busy = true;
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(CONTACT_EMAIL);
-        copied = true;
-      } catch {
-        const area = document.createElement("textarea");
-        area.value = CONTACT_EMAIL;
-        area.setAttribute("readonly", "");
-        area.className = "visually-hidden";
-        document.body.append(area);
-        area.select();
-        try { copied = document.execCommand("copy"); } catch { copied = false; }
-        area.remove();
-        button.focus({ preventScroll: true });
-      }
+      const copied = await copyContactEmail(button);
       busy = false;
       window.clearTimeout(resetTimer);
       if (!copied) {

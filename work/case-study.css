@@ -54,10 +54,6 @@ img.case-image-trigger {
   outline-offset: -3px;
   box-shadow: 0 0 0 2px var(--color-black);
 }
-html.has-squish-cursor:has(.case-image-trigger:hover, .case-image-viewer[open]) .squish-cursor {
-  visibility: hidden;
-}
-
 html:has(.case-image-viewer) { scrollbar-gutter: stable; }
 html:has(.case-image-viewer[open]) { overflow: hidden; }
 .case-image-viewer[open] {

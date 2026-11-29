@@ -1,8 +1,9 @@
 (() => {
-  const links = [...document.querySelectorAll('.hero__community, a.about-company')];
+  const inlineLinks = '.hero__community, .preview-event-cta';
+  const links = [...document.querySelectorAll(inlineLinks + ', a.about-company')];
   if (!links.length) return;
 
-  // Shared wave settings for the Home and About links.
+  // Shared wave settings for drawn-underlined portfolio links.
   const settings = {
     amplitude: 2.2,
     wavelength: 25.9,
@@ -33,7 +34,7 @@
     decorations.forEach(({ link, layer }) => {
       const origin = layer.getBoundingClientRect();
       const fontSize = parseFloat(getComputedStyle(link).fontSize);
-      const baselineInset = link.classList.contains('hero__community') ? fontSize * 0.06 : 2;
+      const baselineInset = link.matches(inlineLinks) ? fontSize * 0.06 : 2;
       // Inline links can wrap. Draw each fragment separately without changing
       // wrapping or stretching the wavelength to fit the text.
       const fragments = [...link.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);

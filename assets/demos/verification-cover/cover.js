@@ -41,6 +41,7 @@
   const css = [
     ':host{position:absolute;inset:0;display:block;overflow:hidden;opacity:0;pointer-events:none;transition:opacity 180ms ease;font-family:"Study Inter",Inter,sans-serif;font-optical-sizing:none;font-synthesis:none;letter-spacing:normal;color:#002630;-webkit-font-smoothing:antialiased}',
     ':host([data-ready]){opacity:1}*{box-sizing:border-box}',
+    ':host([data-home-preview-cover]){background:var(--preview-surface)}',
     '.canvas{position:absolute;left:0;top:0;width:1728px;height:1117px;overflow:hidden;transform-origin:0 0}',
     '.background{position:absolute;left:0;top:0;display:block}.camera{position:absolute;left:0;top:0;width:463px;height:816px;transform-origin:0 0;transform:' + wide + '}',
     '.stack{position:absolute;inset:0}.card{position:absolute;left:0;top:0;width:463px;background:#fff;border-radius:8px;clip-path:inset(0 0 0 0 round 8px)}',
@@ -57,7 +58,7 @@
     '.task.initial .ring,.task.initial .pending-label{opacity:0}.task.initial .check{opacity:1}.task.initial .done-label{opacity:.4}',
     '.task.locked .ring{opacity:0}.task.locked .lock{opacity:1}.task.locked .pending-label{color:#90a2b0}',
     '.connector{position:relative;width:24px;height:12px;flex-shrink:0}.connector img{position:absolute;left:0;top:-1px;display:block}.connector .done{opacity:0}.connector.initial .done{opacity:1}.connector.initial .pending{opacity:0}',
-    '@media(prefers-reduced-motion:reduce){:host{transition:none}}'
+    '@media(prefers-reduced-motion:reduce){:host{transition:none}:host([data-home-preview-cover]){opacity:0}}'
   ].join('\n');
 
   let fontReady;
@@ -106,6 +107,7 @@
       const epoch = ++this.epoch;
       this.link = this.closest('.work-item, .showcase__item');
       this.showcase = this.closest('.showcase');
+      this.previewCover = this.hasAttribute('data-home-preview-cover');
       this.sharedClock = showcaseClock(this.showcase);
       this.dataset.playing = 'false';
       this.render();
@@ -124,8 +126,12 @@
       }, options);
 
       this.resizeObserver = new ResizeObserver(entries => {
-        const width = entries[0].contentRect.width;
-        if (width > 0) this.shadowRoot.querySelector('.canvas').style.transform = 'scale(' + width / 1728 + ')';
+        const { width, height } = entries[0].contentRect;
+        if (width <= 0) return;
+        const canvas = this.shadowRoot.querySelector('.canvas');
+        const scale = this.previewCover ? Math.min(width / 1728, height / 1117) : width / 1728;
+        const offset = this.previewCover ? `translate(${(width - 1728 * scale) / 2}px, ${(height - 1117 * scale) / 2}px) ` : '';
+        canvas.style.transform = `${offset}scale(${scale})`;
       });
       this.resizeObserver.observe(this);
       this.intersectionObserver = new IntersectionObserver(entries => {
@@ -193,9 +199,10 @@
           img(chevron,26,26,'pending-icon') + img('chevron-complete.svg',26,26,'complete-icon') +
           '</span></div><div class="panel"><ol class="steps" style="--row-gap:' + card.gap + 'px">' + steps + '</ol></div></section>';
       }).join('');
-      this.shadowRoot.innerHTML = '<style>' + css + '</style><div class="canvas">' +
-        '<img class="background" src="' + new URL('cover-background.webp',base).href +
-        '" width="1728" height="1117" alt="" draggable="false"><div class="camera"><div class="stack">' + markup + '</div></div></div>';
+      const background = this.previewCover ? '' : '<img class="background" src="' + new URL('cover-background.webp',base).href +
+        '" width="1728" height="1117" alt="" draggable="false">';
+      this.shadowRoot.innerHTML = '<style>' + css + '</style><div class="canvas">' + background +
+        '<div class="camera"><div class="stack">' + markup + '</div></div></div>';
     }
 
     track(element, property, points) {

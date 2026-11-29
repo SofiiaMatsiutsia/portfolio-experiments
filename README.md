@@ -2,7 +2,9 @@
 
 This is the source for the portfolio at [www.matsiutsia.com](https://www.matsiutsia.com/). The site is static; Vercel serves the files directly using the clean-URL settings in `vercel.json`.
 
-## Homepage intro
+The homepage lives in `index.html`. The former homepage is archived as `old-home.html` and is available directly at `/old-home`.
+
+## Archived homepage intro
 
 The homepage writes the inline signature over the shared blue for 1 second, holds for 250ms, then reveals the page through pastel rings over 1.75 seconds. The normal sequence never waits for fonts or media. A six-second watchdog releases the page if the controller fails to initialize; once it starts, its watchdog uses the remaining animation time plus 600ms. Reduced motion uses a static signature and a 180ms fade; Escape skips the intro.
 

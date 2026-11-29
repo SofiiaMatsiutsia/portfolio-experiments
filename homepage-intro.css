@@ -64,5 +64,3 @@ html[data-home-intro] .home-intro.is-revealing {
   .home-intro__signature path { opacity: 1; }
   .home-intro__reveal { display: none; }
 }
-
-html.has-squish-cursor .home-intro, html.has-squish-cursor .home-intro * { cursor: default; }

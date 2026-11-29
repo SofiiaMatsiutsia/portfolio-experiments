@@ -112,8 +112,6 @@
 .garden-viewer__prev { left: var(--space-3); }
 .garden-viewer__next { right: var(--space-3); }
 html:has(.garden-viewer[open]) { scrollbar-gutter: stable; }
-html.has-squish-cursor .garden-viewer, html.has-squish-cursor .garden-viewer * { cursor: auto; }
-html.has-squish-cursor .garden-viewer button { cursor: pointer; }
 
 @media (min-width: 1025px) {
   .garden-main {
