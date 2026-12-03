@@ -4,6 +4,16 @@ This is the source for the portfolio at [www.matsiutsia.com](https://www.matsiut
 
 The homepage lives in `index.html`. The former homepage is archived as `old-home.html` and is available directly at `/old-home`.
 
+## Garden
+
+`garden.html` is the published Garden at `/garden`. The former local playground URL redirects there. `garden.css`, `garden.js`, and the desktop-only `garden-navigation.css` own the layout and behavior. The editing panel and its saved browser settings are no longer loaded; the chosen three-equal-column layout, 17px Medium headings, 13px descriptions, and subtle shadows are authored in the page and stylesheet.
+
+The collection has nine cards: four Prototype, one Research, and four Media. The standalone blue-haired portrait remains deferred in an inert template. Cards use one column below 540px, two columns through 1024px, and three equal columns above 1024px, with 20px gaps and masonry packing. At 1024px and below, bottom filters and Back replace the desktop menu. Direct visits use Home as the Back fallback. Filtering updates the counts without adding browser history; reduced motion selects the filter immediately.
+
+Artwork opens in the shared `image-gallery.js` / `image-gallery.css` viewer used by Home, with thumbnails, keyboard navigation, and focus restoration. Image fans stay within their column and spread on hover or keyboard focus, with stationary stacks for reduced motion. External project arrows move subtly on pointer hover. Video previews share `video-controls.js` / `video-controls.css`, with play/pause and seeking; they pause when offscreen, filtered, hidden, or behind the gallery. Reduced motion starts them paused.
+
+Local card images, posters, and category icons live in `assets/images/garden-playground/`. The older artwork assets remain available for existing links.
+
 ## Archived homepage intro
 
 The homepage writes the inline signature over the shared blue for 1 second, holds for 250ms, then reveals the page through pastel rings over 1.75 seconds. The normal sequence never waits for fonts or media. A six-second watchdog releases the page if the controller fails to initialize; once it starts, its watchdog uses the remaining animation time plus 600ms. Reduced motion uses a static signature and a 180ms fade; Escape skips the intro.

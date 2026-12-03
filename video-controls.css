@@ -1,0 +1,115 @@
+/* Shared homepage and Garden video controls. */
+.preview-play-media {
+  position: relative;
+  --play-controls-opacity: 0;
+  --play-seek-visibility: hidden;
+}
+
+.preview-play-media:is(.is-controls-revealed, :has(:focus-visible)) {
+  --play-controls-opacity: 1;
+  --play-seek-visibility: visible;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .preview-play-media:hover {
+    --play-controls-opacity: 1;
+    --play-seek-visibility: visible;
+  }
+}
+
+.preview-play-toggle {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.preview-play-toggle span {
+  position: absolute;
+  inset: 0;
+  width: 24px;
+  height: 24px;
+  margin: auto;
+  background: url("assets/images/home-preview/video-play.svg") center no-repeat;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 75%));
+  opacity: var(--play-controls-opacity);
+  pointer-events: none;
+}
+
+.preview-play-media.is-playing .preview-play-toggle span {
+  background-image: url("assets/images/home-preview/video-pause.svg");
+}
+
+.preview-play-seek-bar {
+  position: absolute;
+  inset-inline: 4px;
+  inset-block-end: 0;
+  height: 44px;
+  opacity: var(--play-controls-opacity);
+  visibility: var(--play-seek-visibility);
+}
+
+.preview-play-seek-bar::before,
+.preview-play-seek-bar::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 7px;
+  inset-inline-start: 0;
+  height: 3px;
+  border-radius: 100px;
+  pointer-events: none;
+}
+
+.preview-play-seek-bar::before {
+  width: 100%;
+  background: #404040;
+}
+
+.preview-play-seek-bar::after {
+  width: var(--play-progress, 0%);
+  background: #fff;
+}
+
+.preview-play-seek-bar input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.preview-play-seek-bar input::-webkit-slider-runnable-track { background: transparent; }
+.preview-play-seek-bar input::-moz-range-track { background: transparent; }
+.preview-play-seek-bar input::-moz-range-progress { background: transparent; }
+
+.preview-play-seek-bar input::-webkit-slider-thumb {
+  appearance: none;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.preview-play-seek-bar input::-moz-range-thumb {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .preview-play-toggle span { transition: opacity 120ms ease-out; }
+  .preview-play-seek-bar { transition: opacity 120ms ease-out, visibility 120ms; }
+}
+
+.preview-play-media .preview-play-toggle:focus-visible,
+.preview-play-seek-bar input:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}
+
