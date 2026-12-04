@@ -20,30 +20,33 @@ function events(object = {}) {
   });
 }
 
-function harness({ reduced = false, animate = true, customAdapter = false } = {}) {
+function harness({ reduced = false, animate = true, customAdapter = false, hover = true } = {}) {
   const motions = [];
+  const focusHistory = [];
+  let now = 1000;
   let focused;
   let opens = 0;
   let closes = 0;
   const classes = () => {
     const names = new Set();
-    return { add(name) { names.add(name); }, remove(name) { names.delete(name); }, contains(name) { return names.has(name); } };
+    return { add(...values) { values.forEach(name => names.add(name)); }, remove(...values) { values.forEach(name => names.delete(name)); }, contains(name) { return names.has(name); } };
   };
   function element(tag = 'div') {
     const attributes = new Map();
     const node = events({
       tagName: tag.toUpperCase(), dataset: {}, children: [], classList: classes(), hidden: false,
-      style: { setProperty(name, value) { this[name] = String(value); } },
+      style: { setProperty(name, value) { this[name] = String(value); }, removeProperty(name) { delete this[name]; } },
       bounds: { left: 200, top: 100, width: 300, height: 450, right: 500, bottom: 550 },
       setAttribute(name, value) { attributes.set(name, String(value)); },
       getAttribute(name) { return attributes.get(name) ?? null; },
       hasAttribute(name) { return attributes.has(name); },
       removeAttribute(name) { attributes.delete(name); },
       toggleAttribute(name, active) { if (active) attributes.set(name, ''); else attributes.delete(name); },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
-      getBoundingClientRect() { return this.bounds; },
-      focus() { focused = this; },
+      append(...children) { children.forEach(child => { child.remove(); child.parentElement = this; this.children.push(child); }); },
+      replaceChildren(...children) { this.children.forEach(child => { child.parentElement = null; }); this.children = []; this.append(...children); },
+      remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); this.parentElement = null; },
+      getBoundingClientRect() { return this.measure?.() || this.bounds; },
+      focus() { focused = this; focusHistory.push({ node: this, returning: this.classList.contains('is-gallery-returning') }); },
       closest() { return null; },
       querySelector() { return null; },
       querySelectorAll() { return []; },
@@ -108,19 +111,30 @@ function harness({ reduced = false, animate = true, customAdapter = false } = {}
     createElement: element,
     querySelectorAll: selector => selector === '[data-gallery-trigger]' ? triggers : [],
   };
-  const window = events({ innerHeight: 900, matchMedia: () => preference });
+  const window = events({ innerHeight: 900, matchMedia: query => query.includes('reduced-motion') ? preference : { matches: hover } });
   const getComputedStyle = node => ({
-    opacity: '1', transform: 'none', objectPosition: '50% 50%', borderTopLeftRadius: '12px',
+    opacity: node === artwork && gallery.classList.contains('is-morphing') ? '0' : '1',
+    transform: node.style.transform || 'none', objectPosition: '50% 50%', borderTopLeftRadius: '12px',
     width: `${node.bounds.width}px`, height: `${node.bounds.height}px`, overflowX: 'visible',
-    clipPath: 'inset(0px 0px 0px 0px round 4px)',
+    clipPath: node.style.clipPath || 'inset(0px 0px 0px 0px round 4px)',
+    ...node.computed, ...node.computedStyle?.(),
   });
-  class DOMMatrixReadOnly { constructor() { this.a = 1; this.b = 0; } }
-  vm.runInNewContext(source, { window, document, getComputedStyle, DOMMatrixReadOnly, console });
+  class DOMMatrixReadOnly {
+    constructor(transform = '') {
+      const values = transform.match(/^matrix\(([^)]+)\)$/)?.[1].split(',').map(Number);
+      this.a = values?.[0] ?? 1;
+      this.b = values?.[1] ?? 0;
+    }
+  }
+  class Clock extends Date { static now() { return now; } }
+  vm.runInNewContext(source, { window, document, getComputedStyle, DOMMatrixReadOnly, Date: Clock, console });
   const options = { gallery, onOpen() { opens++; }, onClose() { closes++; } };
   if (customAdapter) Object.assign(options, { triggers, getImages: trigger => trigger.images, getTitle: trigger => `Garden: ${trigger.dataset.galleryTitle}` });
   window.createImageGallery(options);
-  return { gallery, panel, title, close, artwork, transition, thumbnails, status, imageLink, triggers, root, preference, window, motions,
+  return { gallery, panel, title, close, artwork, transition, thumbnails, status, imageLink, triggers, root, preference, window, motions, focusHistory,
     get focused() { return focused; }, get opens() { return opens; }, get closes() { return closes; },
+    get outgoing() { return gallery.children.filter(child => child.className === 'preview-gallery__transition'); },
+    advanceTime(milliseconds) { now += milliseconds; },
     finishMotion() { motions.findLast(motion => motion.playState === 'running')?.finish(); },
     clickImage(group = 0, index = 0) { return triggers[group].emit('click', { target: triggers[group].images[index] }); },
     clickCaption(group = 0) { return triggers[group].emit('click', { target: element('span') }); },
@@ -264,6 +278,8 @@ test('closing during the opening morph cleans up and allows another card to open
   assert.equal(h.gallery.open, false);
   assert.equal(h.gallery.classList.contains('is-morphing'), false);
   assert.ok(h.motions.every(motion => motion.playState !== 'running'));
+  assert.ok(h.triggers[0].images.every(image => !image.classList.contains('is-viewed')),
+    'closing during opening restores the hidden original');
   await h.clickCaption(1);
   assert.equal(h.title.textContent, 'Forest studies');
   assert.equal(h.artwork.src, h.triggers[1].images[1].src);
@@ -281,6 +297,9 @@ test('the latest requested thumbnail wins while decoding and Escape closes durin
   await h.gallery.emit('cancel'); h.finishMotion();
   assert.equal(h.gallery.open, false);
   assert.equal(h.closes, 1);
+  assert.equal(h.outgoing.length, 0);
+  assert.ok(h.triggers[0].images.every(image => !image.classList.contains('is-viewed')),
+    'closing during a swap restores active and outgoing originals');
 });
 
 test('missing animation support still opens, navigates and closes through the backdrop', async () => {
@@ -304,4 +323,146 @@ test('failed image loading exposes its original file link', async () => {
   assert.equal(h.imageLink.hidden, false);
   assert.equal(h.imageLink.href, h.triggers[0].images[1].src);
   assert.equal(h.gallery.hasAttribute('data-gallery-ready'), false);
+});
+
+test('originals stay hidden while their gallery copies are visible and restore when those copies settle', async () => {
+  for (const options of [{}, { reduced: true }, { animate: false }]) {
+    const h = harness(options);
+    const images = h.triggers[0].images;
+    await h.clickImage();
+    assert.equal(images[0].classList.contains('is-viewed'), true, 'opening hides the original beneath the moving copy');
+    h.finishMotion();
+    assert.equal(images[0].classList.contains('is-viewed'), true, 'the original stays hidden while its gallery photo is visible');
+    await h.thumbnails.children[2].emit('click');
+    assert.equal(images[0].classList.contains('is-viewed'), options.animate !== false,
+      'the previous original stays hidden while its outgoing copy fades');
+    assert.equal(images[2].classList.contains('is-viewed'), true);
+    h.finishMotion();
+    assert.equal(images[0].classList.contains('is-viewed'), false, 'the old source returns once its moving copy is gone');
+    assert.equal(images[2].classList.contains('is-viewed'), true, 'the active source remains hidden after the fade');
+    await h.close.emit('click');
+    h.finishMotion();
+    assert.ok(images.every(image => !image.classList.contains('is-viewed')), 'closing restores every original');
+    assert.equal(h.outgoing.length, 0);
+  }
+});
+
+test('a pointer thumbnail interrupts opening immediately while preserving the visible morph image', async () => {
+  const h = harness();
+  await h.clickImage();
+  const opening = h.motions.findLast(motion => motion.target === h.transition);
+  h.transition.computed = {
+    opacity: '.8', transform: 'matrix(.7, .1, -.1, .7, -120, -40)',
+    clipPath: 'inset(12px 18px 12px 18px round 8px)',
+  };
+  h.title.computed = { opacity: '.3' };
+  await h.thumbnails.children[2].emit('click');
+  assert.equal(opening.playState, 'idle', 'the unfinished opening animation is replaced');
+  assert.equal(h.artwork.src, h.triggers[0].images[2].src, 'selection does not await opening completion');
+  assert.equal(h.outgoing.length, 1, 'the hidden full-size artwork is not duplicated as another outgoing layer');
+  const outgoing = h.outgoing[0];
+  assert.equal(outgoing.src, h.triggers[0].images[0].src);
+  assert.equal(outgoing.style.transform, h.transition.computed.transform);
+  assert.equal(outgoing.style.clipPath, h.transition.computed.clipPath);
+  assert.equal(h.motions.findLast(motion => motion.target === outgoing).keyframes[0].opacity, .8);
+  assert.equal(h.motions.findLast(motion => motion.target === h.title).keyframes[0].opacity, '.3',
+    'partially revealed controls do not jump to full opacity');
+  assert.equal(h.triggers[0].images[0].classList.contains('is-viewed'), true,
+    'interrupting opening does not expose the original underneath its fading morph');
+  assert.equal(h.triggers[0].images[2].classList.contains('is-viewed'), true);
+  h.finishMotion();
+  assert.equal(h.outgoing.length, 0);
+  assert.equal(h.triggers[0].images[0].classList.contains('is-viewed'), false);
+  assert.equal(h.triggers[0].images[2].classList.contains('is-viewed'), true);
+});
+
+test('rapid pointer selections preserve both crossfade layers without extending an old layer lifetime', async () => {
+  const h = harness();
+  await h.clickImage(); h.finishMotion();
+  await h.thumbnails.children[1].emit('click');
+  const firstIncoming = h.motions.findLast(motion => motion.target === h.artwork);
+  const firstOutgoing = h.outgoing[0];
+  firstOutgoing.computed = { opacity: '.65' };
+  h.artwork.computed = { opacity: '.35' };
+  h.artwork.bounds = { left: 210, top: 115, width: 280, height: 420, right: 490, bottom: 535 };
+  h.advanceTime(60);
+  await h.thumbnails.children[2].emit('click');
+  assert.equal(firstIncoming.playState, 'idle', 'the next request replaces the current crossfade');
+  assert.equal(h.artwork.src, h.triggers[0].images[2].src);
+  assert.equal(h.outgoing.length, 2, 'both partly visible photos survive the interruption');
+  assert.equal(firstOutgoing.parentElement, null, 'old temporary nodes are replaced, not accumulated');
+  const oldPhoto = h.outgoing.find(image => image.src === h.triggers[0].images[0].src);
+  const middlePhoto = h.outgoing.find(image => image.src === h.triggers[0].images[1].src);
+  const oldFade = h.motions.findLast(motion => motion.target === oldPhoto);
+  const middleFade = h.motions.findLast(motion => motion.target === middlePhoto);
+  assert.equal(oldFade.keyframes[0].opacity, .65);
+  assert.equal(middleFade.keyframes[0].opacity, .35);
+  assert.equal(oldFade.options.duration, 145, 'an older photo retains its original fade deadline');
+  assert.equal(middleFade.options.duration, 205);
+  assert.equal(middlePhoto.style.left, '210px');
+  assert.equal(middlePhoto.style.width, '280px', 'the outgoing photo retains its current visible geometry');
+  assert.ok(h.triggers[0].images.every(image => image.classList.contains('is-viewed')),
+    'each partially visible gallery layer keeps its matching original hidden');
+  h.finishMotion();
+  assert.equal(h.outgoing.length, 0);
+  assert.equal(h.triggers[0].images[0].classList.contains('is-viewed'), false);
+  assert.equal(h.triggers[0].images[1].classList.contains('is-viewed'), false);
+  assert.equal(h.triggers[0].images[2].classList.contains('is-viewed'), true);
+  assert.ok(h.motions.every(motion => motion.playState !== 'running'));
+});
+
+test('keyboard closing measures the returning stack pose before restoring focus', async () => {
+  const h = harness();
+  const trigger = h.triggers[0];
+  const image = trigger.images[0];
+  let measuredReturning = false;
+  image.computedStyle = () => {
+    const returning = trigger.classList.contains('is-gallery-returning');
+    measuredReturning ||= returning;
+    return { transform: returning ? 'matrix(.9396926207859084, .3420201433256687, -.3420201433256687, .9396926207859084, 0, 0)' : 'none' };
+  };
+  await trigger.emit('click', { target: image, detail: 0 }); h.finishMotion();
+  await h.close.emit('click');
+  assert.equal(measuredReturning, true, 'the target is measured with its post-focus pose already applied');
+  const returning = h.motions.findLast(motion => motion.target === h.transition);
+  assert.match(returning.keyframes.at(-1).transform, /rotate\(20deg\)/);
+  assert.equal(image.classList.contains('is-viewed'), true, 'the source remains hidden throughout the return');
+  h.finishMotion();
+  assert.equal(h.focused, trigger);
+  assert.equal(h.focusHistory.at(-1).returning, true, 'focus returns before the temporary pose marker is removed');
+  assert.equal(trigger.classList.contains('is-gallery-returning'), false);
+  assert.equal(image.classList.contains('is-viewed'), false);
+});
+
+test('pointer closing expands the return pose only when hover will land on the original card', async () => {
+  for (const [hover, clientX, expected] of [[true, 250, true], [true, 800, false], [false, 250, false]]) {
+    const h = harness({ hover });
+    await h.clickImage(); h.finishMotion();
+    await h.gallery.emit('pointerdown', { target: h.close, clientX, clientY: 150 });
+    await h.close.emit('click');
+    assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), expected);
+    h.finishMotion();
+    assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), false);
+  }
+});
+
+test('Escape, resize and reduced-motion changes clear source and return markers during closing', async () => {
+  for (const interrupt of ['escape', 'resize', 'preference']) {
+    const h = harness();
+    await h.triggers[0].emit('click', { target: h.triggers[0].images[1], detail: 0 }); h.finishMotion();
+    await h.close.emit('click');
+    assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), true);
+    if (interrupt === 'escape') await h.gallery.emit('cancel');
+    if (interrupt === 'resize') await h.window.emit('resize');
+    if (interrupt === 'preference') {
+      h.preference.matches = true;
+      await h.preference.emit('change');
+    }
+    assert.equal(h.gallery.open, false, interrupt);
+    assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), false, interrupt);
+    assert.ok(h.triggers[0].images.every(image => !image.classList.contains('is-viewed')), interrupt);
+    assert.equal(h.outgoing.length, 0, interrupt);
+    assert.ok(h.motions.every(motion => motion.playState !== 'running'), interrupt);
+    assert.equal(h.closes, 1, interrupt);
+  }
 });

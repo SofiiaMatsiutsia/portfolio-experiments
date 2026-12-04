@@ -54,10 +54,12 @@
   const buttons = Array.from(filters.querySelectorAll("[data-filter]"));
   const indicator = filters.querySelector(".ideas-indicator");
   const status = document.getElementById("ideas-status");
+  const footer = document.querySelector(".ideas-footer");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const timing = { duration: 300, easing: "ease-out" };
   let activeFilter = "all";
+  let requestedFilter = activeFilter;
   let contentAnimation;
+  let footerAnimation;
   let layoutFrame = 0;
   let previewOpen = false;
 
@@ -216,7 +218,7 @@
     const label = category[0].toUpperCase() + category.slice(1);
     button.setAttribute("aria-label", `${label}, ${count} ${count === 1 ? "entry" : "entries"}`);
     button.setAttribute("aria-pressed", String(category === activeFilter));
-    button.addEventListener("click", () => filter(category));
+    button.addEventListener("click", event => filter(category, event.detail > 0));
     button.addEventListener("keydown", event => {
       const index = buttons.indexOf(button);
       let target;
@@ -231,11 +233,7 @@
     });
   });
 
-  function filter(category) {
-    if (category === activeFilter) return;
-    const opacity = contentAnimation ? getComputedStyle(grid).opacity : ".6";
-    contentAnimation?.cancel();
-    contentAnimation = null;
+  function applyFilter(category) {
     activeFilter = category;
     cards.forEach(card => { card.hidden = category !== "all" && card.dataset.category !== category; });
     buttons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.filter === category)));
@@ -246,12 +244,51 @@
     // Bottom controls remain useful after browsing a long collection.
     const gridTop = grid.getBoundingClientRect().top;
     if (gridTop < 0) window.scrollTo({ top: Math.max(0, scrollY + gridTop - 24), behavior: "instant" });
-    if (!reducedMotion.matches && typeof grid.animate === "function") {
-      contentAnimation = grid.animate([{ opacity }, { opacity: 1 }], timing);
-      const animation = contentAnimation;
-      animation.finished.then(() => { if (contentAnimation === animation) contentAnimation = null; }).catch(() => {});
-    }
     // Filters deliberately do not write browser history; Back leaves this page.
+  }
+
+  function cancelContentMotion() {
+    contentAnimation?.cancel();
+    footerAnimation?.cancel();
+    contentAnimation = null;
+    footerAnimation = null;
+  }
+
+  function animateContent(frames, duration, onFinish) {
+    const options = {
+      duration,
+      easing: "cubic-bezier(.22, 1, .36, 1)",
+      fill: "both",
+    };
+    const animation = grid.animate(frames, options);
+    footerAnimation = footer?.animate?.(frames, options);
+    contentAnimation = animation;
+    animation.finished.then(() => {
+      if (contentAnimation !== animation) return;
+      cancelContentMotion();
+      onFinish?.();
+    }).catch(() => {});
+  }
+
+  function filter(category, animate = false) {
+    if (category === requestedFilter && (animate || category === activeFilter)) return;
+    requestedFilter = category;
+    const opacity = contentAnimation ? getComputedStyle(grid).opacity : "1";
+    cancelContentMotion();
+    if (!animate || reducedMotion.matches || typeof grid.animate !== "function") {
+      applyFilter(category);
+      return;
+    }
+    if (category === activeFilter) {
+      animateContent([{ opacity }, { opacity: 1 }], 140);
+      return;
+    }
+    // Change the masonry only after it is invisible, then reveal the new
+    // collection. Retargeting starts at the current opacity, never a dim flash.
+    animateContent([{ opacity }, { opacity: 0 }], 80, () => {
+      applyFilter(category);
+      animateContent([{ opacity: 0 }, { opacity: 1 }], 140);
+    });
   }
 
   const back = document.querySelector(".ideas-back");
@@ -286,8 +323,8 @@
 
   reducedMotion.addEventListener("change", () => {
     if (!reducedMotion.matches) return;
-    contentAnimation?.cancel();
-    contentAnimation = null;
+    cancelContentMotion();
+    if (activeFilter !== requestedFilter) applyFilter(requestedFilter);
   });
 
   window.createImageGallery?.({

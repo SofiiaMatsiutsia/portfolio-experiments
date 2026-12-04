@@ -27,7 +27,7 @@ function style() {
     removeProperty: { value(name) { delete this[name]; } },
   });
 }
-function harness({ garden = true, reduced = false, blocked = false, pending = false, blurOnMove = false, columns = 1, gridWidth = 600,
+function harness({ garden = true, reduced = false, blocked = false, pending = false, animated = false, blurOnMove = false, columns = 1, gridWidth = 600,
   gap = 20, mediaGap,
   cardSpecs = [{ category: 'prototype', height: 180 }, { category: 'prototype', height: 400 }] } = {}) {
   const preference = events({ matches: reduced }), mobile = events({ matches: true }), hover = events({ matches: true });
@@ -107,6 +107,18 @@ function harness({ garden = true, reduced = false, blocked = false, pending = fa
     getBoundingClientRect() { return { top: 100 }; },
   });
   cards.forEach(card => { card.parentElement = grid; });
+  const animations = [];
+  if (animated) grid.animate = (keyframes, options) => {
+    let resolve, reject;
+    const finished = new Promise((res, rej) => { resolve = res; reject = rej; });
+    const animation = { keyframes, options, finished, cancelled: false,
+      finish() { if (this.cancelled) return; grid.opacity = String(keyframes.at(-1).opacity); resolve(); },
+      cancel() { this.cancelled = true; grid.opacity = '1'; reject(new Error('Animation cancelled')); },
+    };
+    grid.opacity = String(keyframes[0].opacity);
+    animations.push(animation);
+    return animation;
+  };
   document = events({ hidden: false, activeElement: null, fonts: { ready: Promise.resolve() },
     querySelector(selector) { return selector === '.ideas-grid' ? grid : selector === '.ideas-filters' ? filters : null; },
     querySelectorAll(selector) { return selector === '.preview-play-media' ? clips : []; },
@@ -121,7 +133,7 @@ function harness({ garden = true, reduced = false, blocked = false, pending = fa
   });
   const frames = new Map();
   let frameId = 0;
-  const getComputedStyle = () => ({ getPropertyValue(name) {
+  const getComputedStyle = element => ({ opacity: element.opacity || '1', getPropertyValue(name) {
     return name === '--ideas-columns' ? String(columns) : name === '--ideas-gap' ? `${gap}px` :
       name === '--ideas-media-gap' && mediaGap !== undefined ? `${mediaGap}px` : '';
   } });
@@ -135,7 +147,7 @@ function harness({ garden = true, reduced = false, blocked = false, pending = fa
     frames.clear();
     pendingFrames.forEach(callback => callback());
   }
-  return { controller, videos, toggles, seeks, seekBars, clips, sourceCards: cards, buttons, document, window, preference, grid, status,
+  return { controller, videos, toggles, seeks, seekBars, clips, sourceCards: cards, buttons, document, window, preference, grid, status, animations,
     get cards() { return [...grid.children]; }, get galleryOptions() { return galleryOptions; },
     setLayout(mode, spacing = {}) {
       grid.dataset.columnMode = mode;
@@ -189,6 +201,56 @@ function assertPositionedLayout({ grid, cards }) {
     });
   });
 }
+test('pointer filtering changes the layout only after the old collection fades out', async () => {
+  const h = harness({ animated: true, cardSpecs: layoutCards });
+  const original = visibleIds(h);
+  h.buttons[2].emit('click', { detail: 1 });
+  assert.deepEqual(visibleIds(h), original, 'the old collection stays in place during its exit');
+  assert.equal(h.animations[0].keyframes[0].opacity, '1', 'filtering starts at full brightness');
+  assert.equal(h.animations[0].keyframes.at(-1).opacity, 0);
+  h.animations[0].finish(); await tick();
+  assert.deepEqual(visibleIds(h), ['3']);
+  assert.equal(h.animations[1].keyframes[0].opacity, 0, 'the new layout is born invisible');
+  h.animations[1].finish(); await tick();
+  assert.equal(h.grid.opacity, '1');
+  assert.equal(h.status.textContent, '1 entry shown in research.');
+});
+test('rapid pointer filtering retargets the visible opacity and only applies the newest request', async () => {
+  const h = harness({ animated: true, cardSpecs: layoutCards });
+  h.buttons[2].emit('click', { detail: 1 });
+  h.grid.opacity = '.45';
+  h.buttons[3].emit('click', { detail: 1 });
+  assert.equal(h.animations[0].cancelled, true);
+  assert.equal(h.animations[1].keyframes[0].opacity, '.45', 'an interrupted fade does not restart from full brightness');
+  h.animations[0].finish(); await tick();
+  assert.ok(visibleIds(h).includes('0'), 'the superseded Research request never changes the layout');
+  h.animations[1].finish(); await tick();
+  assert.ok(h.cards.filter(card => !card.hidden).every(card => card.dataset.category === 'media'));
+  assert.equal(h.status.textContent, '4 entries shown in media.');
+});
+test('returning to the current filter cancels a pending category change', async () => {
+  const h = harness({ animated: true, cardSpecs: layoutCards });
+  const original = visibleIds(h);
+  h.buttons[2].emit('click', { detail: 1 });
+  h.buttons[0].emit('click', { detail: 1 });
+  h.animations[0].finish(); h.animations[1].finish(); await tick();
+  assert.deepEqual(visibleIds(h), original);
+  assert.equal(h.grid.opacity, '1');
+  assert.equal(h.animations.length, 2, 'returning to All only restores the interrupted opacity');
+});
+test('keyboard activation and reduced motion settle a pending pointer filter immediately', async () => {
+  for (const method of ['keyboard', 'reduced']) {
+    const h = harness({ animated: true, cardSpecs: layoutCards });
+    h.buttons[2].emit('click', { detail: 1 });
+    if (method === 'keyboard') h.buttons[2].emit('click', { detail: 0 });
+    else { h.preference.matches = true; h.preference.emit('change'); }
+    assert.deepEqual(visibleIds(h), ['3']);
+    assert.equal(h.animations[0].cancelled, true);
+    h.animations[0].finish(); await tick();
+    assert.equal(h.animations.length, 1, 'settling the filter does not start another animation');
+    assert.equal(h.grid.opacity, '1');
+  }
+});
 test('desktop All reserves a Media lane and only the featured landscape Prototype spans the content columns', () => {
   const h = harness({ columns: 3, gridWidth: 960, cardSpecs: layoutCards });
   const columnWidth = (960 - 40) / 3;

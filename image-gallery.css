@@ -1,5 +1,7 @@
 /* Shared light artwork viewer, extracted from the homepage gallery. */
+html:has(.preview-gallery) { scrollbar-gutter: stable; }
 html.is-gallery-open { overflow: hidden; }
+img.is-viewed { visibility: hidden; }
 .preview-gallery [hidden] { display: none !important; }
 .preview-gallery[data-input] :is(a, button, [tabindex="0"]):focus-visible {
   outline: none;

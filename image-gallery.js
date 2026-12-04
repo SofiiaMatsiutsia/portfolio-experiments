@@ -31,6 +31,10 @@ window.createImageGallery = function ({
   let requestedIndex = 0;
   let requestVersion = 0;
   let animations = [];
+  let outgoingImages = [];
+  const hiddenSources = new Set();
+  let viewedSource;
+  let pointerPosition;
   let closing = false;
   let swapping = false;
   let pressedBackdrop = false;
@@ -45,6 +49,74 @@ window.createImageGallery = function ({
     swapping = false;
     transitionImage.hidden = true;
     gallery.classList.remove("is-morphing");
+    outgoingImages.forEach(image => image.remove());
+    outgoingImages = [];
+    restoreSources();
+  }
+
+  function hideSource(source) {
+    if (!source) return;
+    hiddenSources.add(source);
+    source.classList.add("is-viewed");
+  }
+
+  function restoreSources() {
+    hiddenSources.forEach(source => {
+      if (source === viewedSource) return;
+      source.classList.remove("is-viewed");
+      hiddenSources.delete(source);
+    });
+  }
+
+  function viewSource(source) {
+    viewedSource = source;
+    hideSource(source);
+    restoreSources();
+  }
+
+  function captureVisibleImages() {
+    const now = Date.now();
+    return [artwork, transitionImage, ...outgoingImages].flatMap(image => {
+      if (image.hidden) return [];
+      const style = getComputedStyle(image);
+      const opacity = Number(style.opacity);
+      if (opacity < .01) return [];
+      const fixed = image !== artwork;
+      return [{
+        url: image.src,
+        bounds: fixed ? {
+          left: parseFloat(image.style.left), top: parseFloat(image.style.top),
+          width: parseFloat(image.style.width), height: parseFloat(image.style.height),
+        } : image.getBoundingClientRect(),
+        opacity,
+        transform: fixed ? style.transform : "none",
+        clipPath: fixed ? style.clipPath : "none",
+        expiresAt: image.expiresAt || now + 205,
+      }];
+    });
+  }
+
+  function fadeVisibleImages(images, duration) {
+    images.forEach(snapshot => {
+      const remaining = Math.min(duration, snapshot.expiresAt - Date.now());
+      if (remaining <= 0) return;
+      hideSource(collection.find(source => getUrl(source) === snapshot.url));
+      const image = document.createElement("img");
+      image.className = "preview-gallery__transition";
+      image.alt = "";
+      image.setAttribute("aria-hidden", "true");
+      image.src = snapshot.url;
+      image.style.left = `${snapshot.bounds.left}px`;
+      image.style.top = `${snapshot.bounds.top}px`;
+      image.style.width = `${snapshot.bounds.width}px`;
+      image.style.height = `${snapshot.bounds.height}px`;
+      image.style.transform = snapshot.transform;
+      image.style.clipPath = snapshot.clipPath;
+      image.expiresAt = snapshot.expiresAt;
+      gallery.append(image);
+      outgoingImages.push(image);
+      play(image, [{ opacity: snapshot.opacity }, { opacity: 0 }], remaining);
+    });
   }
 
   function play(target, keyframes, duration, options = {}) {
@@ -81,6 +153,7 @@ window.createImageGallery = function ({
     panel.style.setProperty("--gallery-ratio", width / height);
     imageLink.href = sourceUrl;
     artwork.src = sourceUrl;
+    if (gallery.open) viewSource(source);
     syncImageState();
 
     Array.from(thumbnails.children).forEach((thumbnail, number) => {
@@ -188,6 +261,7 @@ window.createImageGallery = function ({
     trigger.focus({ preventScroll: true });
     // Capture the visible pose before the modal dismisses the stack's hover and focus styles.
     const pose = canAnimate && !reducedMotion.matches && source.naturalWidth && readStackPose(source);
+    viewSource(source);
     onOpen();
     document.documentElement.classList.add("is-gallery-open");
     gallery.showModal();
@@ -217,12 +291,8 @@ window.createImageGallery = function ({
     if (index === activeIndex) return;
 
     const thumbnail = thumbnails.children[index].firstElementChild;
-    const currentMotion = animate ? animations.at(-1) : undefined;
-    // Keep both images visible until the current transition settles. The newest selection wins.
-    await Promise.all([
-      thumbnail.decode?.().catch(() => {}),
-      currentMotion?.finished.catch(() => {}),
-    ]);
+    // Decode the requested photo, but never queue input behind a running animation.
+    await thumbnail.decode?.().catch(() => {});
     if (!gallery.open || closing || version !== requestVersion || index === activeIndex) return;
 
     if (!animate || !canAnimate) {
@@ -231,11 +301,11 @@ window.createImageGallery = function ({
       return;
     }
 
-    stopMotion();
-    const oldUrl = artwork.src;
-    const oldOpacity = getComputedStyle(artwork).opacity;
+    const visibleImages = captureVisibleImages();
     const before = artwork.getBoundingClientRect();
     const controlBounds = controls.map((control) => control.getBoundingClientRect());
+    const controlOpacities = controls.map(control => getComputedStyle(control).opacity);
+    stopMotion();
     setArtwork(index);
     swapping = true;
 
@@ -249,14 +319,11 @@ window.createImageGallery = function ({
         const first = controlBounds[number];
         const last = control.getBoundingClientRect();
         const offset = `translate(${first.left - last.left}px, ${first.top - last.top}px)`;
-        play(control, [{ transform: offset }, { transform: "none" }], duration);
+        play(control, [{ transform: offset, opacity: controlOpacities[number] }, { transform: "none", opacity: 1 }], duration);
       });
     }
 
-    if (Number(oldOpacity)) {
-      placeTransition(oldUrl, before);
-      play(transitionImage, [{ opacity: oldOpacity }, { opacity: 0 }], duration);
-    }
+    fadeVisibleImages(visibleImages, duration);
     completeMotion(play(artwork, [start, { opacity: 1, transform: "none" }], duration));
   }
 
@@ -281,6 +348,14 @@ window.createImageGallery = function ({
 
     const source = collection[activeIndex];
     const fit = artwork.getBoundingClientRect();
+    const bounds = opener.getBoundingClientRect();
+    const pointerReturns = pointerPosition && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+      && pointerPosition.x >= bounds.left && pointerPosition.x <= bounds.right
+      && pointerPosition.y >= bounds.top && pointerPosition.y <= bounds.bottom;
+    // Match the pose that will be visible once focus/hover returns, before measuring it.
+    if (!reducedMotion.matches && (gallery.dataset.input === "keyboard" || pointerReturns)) {
+      opener.classList.add("is-gallery-returning");
+    }
     const target = !reducedMotion.matches && source.naturalWidth && stackFrame(readStackPose(source), fit);
     const start = gallery.classList.contains("is-morphing")
       ? { transform: getComputedStyle(transitionImage).transform, clipPath: getComputedStyle(transitionImage).clipPath }
@@ -313,6 +388,7 @@ window.createImageGallery = function ({
   closeButton.addEventListener("click", closeGallery);
   gallery.addEventListener("pointerdown", (event) => {
     gallery.dataset.input = "pointer";
+    pointerPosition = { x: event.clientX, y: event.clientY };
     pressedBackdrop = event.target === gallery;
   });
   gallery.addEventListener("click", (event) => {
@@ -344,10 +420,13 @@ window.createImageGallery = function ({
     imageLink.hidden = true;
     document.documentElement.classList.remove("is-gallery-open");
     opener?.focus({ preventScroll: true });
+    opener?.classList.remove("is-gallery-returning");
+    viewSource();
     opener = undefined;
     collection = [];
     thumbnails.replaceChildren();
     pressedBackdrop = false;
+    pointerPosition = undefined;
     closing = false;
     onClose();
   });

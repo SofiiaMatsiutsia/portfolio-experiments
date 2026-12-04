@@ -171,10 +171,12 @@ h1, h2, p { margin: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not(.is-gallery-open) .idea-card__images:has(> img:nth-child(2)) > img { transition: transform 260ms cubic-bezier(.22, 1, .36, 1); }
-  html:not(.is-gallery-open) .idea-card--media:focus-visible .idea-card__images:has(> img:nth-child(2)) > img {
+  html:not(.is-gallery-open) .idea-card--media:focus-visible .idea-card__images:has(> img:nth-child(2)) > img,
+  .idea-card--media.is-gallery-returning .idea-card__images:has(> img:nth-child(2)) > img {
     transform: translate(calc(-50% + var(--media-offset) * var(--media-travel)), calc(-50% - (20% - var(--media-side) * 5%))) rotate(calc(var(--media-offset) * 20deg));
     transition-duration: 340ms;
   }
+  html.is-gallery-open .idea-card--media.is-gallery-returning .idea-card__images > img { transition: none; }
   @media (hover: hover) and (pointer: fine) {
     html:not(.is-gallery-open) .idea-card--media:hover .idea-card__images:has(> img:nth-child(2)) > img {
       transform: translate(calc(-50% + var(--media-offset) * var(--media-travel)), calc(-50% - (20% - var(--media-side) * 5%))) rotate(calc(var(--media-offset) * 20deg));
