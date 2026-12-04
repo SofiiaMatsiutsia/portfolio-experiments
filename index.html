@@ -21,13 +21,13 @@
   <link rel="stylesheet" href="styles.css?v=151" />
   <link rel="stylesheet" href="typography.css?v=3" />
   <link rel="stylesheet" href="home-preview.css?v=14" />
-  <link rel="stylesheet" href="image-gallery.css?v=3" />
+  <link rel="stylesheet" href="image-gallery.css?v=7" />
   <link rel="stylesheet" href="video-controls.css?v=1" />
   <script src="script.js?v=86" defer></script>
   <script src="underlined-links.js?v=4" defer></script>
   <script src="assets/demos/verification-cover/cover.js?v=6" defer></script>
   <script src="video-controls.js?v=1" defer></script>
-  <script src="image-gallery.js?v=2" defer></script>
+  <script src="image-gallery.js?v=6" defer></script>
   <script src="home-preview.js?v=11" defer></script>
 </head>
 <body class="home-preview" id="top">
@@ -379,8 +379,11 @@
         <button class="preview-gallery__control" type="button" data-gallery-close aria-label="Close gallery" autofocus><span aria-hidden="true"></span></button>
       </div>
       <div class="preview-gallery__media">
-        <img data-gallery-active width="768" height="1024" alt="" />
-        <a data-gallery-image-link href="#preview-visual-title" target="_blank" rel="noopener noreferrer" hidden>Open image</a>
+        <div class="preview-gallery__frame">
+          <img data-gallery-active width="768" height="1024" alt="" />
+          <button class="preview-gallery__advance" type="button" data-gallery-next aria-label="Next image" hidden></button>
+          <a data-gallery-image-link href="#preview-visual-title" target="_blank" rel="noopener noreferrer" hidden>Open image</a>
+        </div>
       </div>
       <div class="preview-gallery__thumbnails" data-gallery-thumbnails role="group" aria-label="Gallery thumbnails"></div>
       <p class="visually-hidden" data-gallery-status role="status" aria-atomic="true"></p>

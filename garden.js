@@ -51,6 +51,7 @@
     });
   });
   const filters = document.querySelector(".ideas-filters");
+  const controls = document.querySelector(".ideas-controls");
   const buttons = Array.from(filters.querySelectorAll("[data-filter]"));
   const indicator = filters.querySelector(".ideas-indicator");
   const status = document.getElementById("ideas-status");
@@ -61,6 +62,7 @@
   let contentAnimation;
   let footerAnimation;
   let layoutFrame = 0;
+  let controlsFrame = 0;
   let previewOpen = false;
 
   const videoController = window.createPreviewVideoController?.(grid, {
@@ -115,6 +117,34 @@
     const left = selectedButton.offsetLeft - 2;
     const right = filters.clientWidth - 4 - left - selectedButton.offsetWidth;
     indicator.style.clipPath = `inset(0 ${right}px 0 ${left}px round 8px)`;
+  }
+
+  function fitControls() {
+    if (!controls) return;
+    controls.classList.add("is-fitting");
+    controls.classList.remove("is-compact");
+    const controlStyle = getComputedStyle(controls);
+    if (controlStyle.position === "fixed") {
+      // Probe the complete labelled group before choosing its final state.
+      // This runs on resize/font changes, so real text widths determine fit.
+      const backWidth = controls.querySelector(".ideas-back")?.offsetWidth || 0;
+      const gap = parseFloat(controlStyle.columnGap) || 0;
+      const requiredWidth = filters.getBoundingClientRect().width + (backWidth ? backWidth + gap : 0);
+      controls.classList.toggle("is-compact", requiredWidth > controls.clientWidth - 1);
+    }
+    moveIndicator();
+    // Commit the resized indicator while transitions are disabled. Filtering
+    // still uses its regular transition after this synchronous fit pass.
+    getComputedStyle(indicator).clipPath;
+    controls.classList.remove("is-fitting");
+  }
+
+  function scheduleControlsFit() {
+    if (controlsFrame || !controls) return;
+    controlsFrame = requestAnimationFrame(() => {
+      controlsFrame = 0;
+      fitControls();
+    });
   }
 
   function arrange() {
@@ -313,12 +343,17 @@
     const cardObserver = new ResizeObserver(scheduleLayout);
     cards.forEach(card => cardObserver.observe(card));
     new ResizeObserver(moveIndicator).observe(filters);
+    if (controls) new ResizeObserver(scheduleControlsFit).observe(controls);
   }
   window.addEventListener("resize", scheduleLayout, { passive: true });
+  window.addEventListener("resize", scheduleControlsFit, { passive: true });
   grid.addEventListener("garden:layout", scheduleLayout);
   document.fonts?.ready.then(scheduleLayout);
+  document.fonts?.ready.then(scheduleControlsFit);
+  document.fonts?.addEventListener?.("loadingdone", scheduleControlsFit);
   grid.querySelectorAll("img").forEach(image => image.addEventListener("load", scheduleLayout, { once: true }));
   grid.querySelectorAll("video").forEach(video => video.addEventListener("loadedmetadata", scheduleLayout));
+  fitControls();
   arrange();
 
   reducedMotion.addEventListener("change", () => {

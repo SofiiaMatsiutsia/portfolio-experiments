@@ -13,6 +13,8 @@ window.createImageGallery = function ({
   const title = gallery.querySelector("[data-gallery-title-output]");
   const closeButton = gallery.querySelector("[data-gallery-close]");
   const artwork = gallery.querySelector("[data-gallery-active]");
+  const media = gallery.querySelector(".preview-gallery__media");
+  const nextButton = gallery.querySelector("[data-gallery-next]");
   const transitionImage = gallery.querySelector(".preview-gallery__transition");
   const thumbnails = gallery.querySelector("[data-gallery-thumbnails]");
   const status = gallery.querySelector("[data-gallery-status]");
@@ -33,6 +35,8 @@ window.createImageGallery = function ({
   let animations = [];
   let outgoingImages = [];
   const hiddenSources = new Set();
+  const frozenSources = new Map();
+  let sourceReleaseMotions = [];
   let viewedSource;
   let pointerPosition;
   let closing = false;
@@ -72,6 +76,47 @@ window.createImageGallery = function ({
     viewedSource = source;
     hideSource(source);
     restoreSources();
+  }
+
+  function restoreSourceTransform(source, previous) {
+    source.classList.remove("is-gallery-source-frozen");
+    if (previous.value) source.style.setProperty("--gallery-stack-transform", previous.value, previous.priority);
+    else source.style.removeProperty("--gallery-stack-transform");
+  }
+
+  function freezeSources() {
+    const poses = collection.map(source => [source, getComputedStyle(source).transform]);
+    sourceReleaseMotions.forEach(animation => animation.cancel());
+    sourceReleaseMotions = [];
+    poses.forEach(([source, transform]) => {
+      frozenSources.set(source, {
+        value: source.style.getPropertyValue("--gallery-stack-transform"),
+        priority: source.style.getPropertyPriority("--gallery-stack-transform"),
+      });
+      source.style.setProperty("--gallery-stack-transform", transform);
+      source.classList.add("is-gallery-source-frozen");
+    });
+  }
+
+  function releaseSources() {
+    frozenSources.forEach((previous, source) => {
+      const from = getComputedStyle(source).transform;
+      // Flush the actual destination with CSS transitions suppressed. Otherwise
+      // removing the freeze starts a transition, so the active original briefly
+      // reappears at the old pose after its returning copy has already landed.
+      source.classList.add("is-gallery-source-releasing");
+      restoreSourceTransform(source, previous);
+      const to = getComputedStyle(source).transform;
+      source.classList.remove("is-gallery-source-releasing");
+      // The returning artwork already lands at its final pose. Only its visible
+      // siblings need to settle from the pose held beneath the backdrop.
+      if (source === viewedSource || from === to || reducedMotion.matches || !canAnimate) return;
+      const animation = source.animate([{ transform: from }, { transform: to }], { duration: 160, easing });
+      sourceReleaseMotions.push(animation);
+      const forget = () => { sourceReleaseMotions = sourceReleaseMotions.filter(motion => motion !== animation); };
+      animation.finished.then(forget, forget);
+    });
+    frozenSources.clear();
   }
 
   function captureVisibleImages() {
@@ -139,6 +184,7 @@ window.createImageGallery = function ({
     const failed = artwork.complete && artwork.naturalWidth === 0;
     gallery.toggleAttribute("data-gallery-ready", ready);
     imageLink.hidden = !failed;
+    if (nextButton) nextButton.hidden = collection.length < 2 || failed;
   }
 
   function setArtwork(index) {
@@ -220,6 +266,17 @@ window.createImageGallery = function ({
     };
   }
 
+  function readReturnPose(source) {
+    const previous = frozenSources.get(source);
+    if (!previous) return readStackPose(source);
+    const transform = source.style.getPropertyValue("--gallery-stack-transform");
+    restoreSourceTransform(source, previous);
+    const pose = readStackPose(source);
+    source.style.setProperty("--gallery-stack-transform", transform);
+    source.classList.add("is-gallery-source-frozen");
+    return pose;
+  }
+
   function stackFrame(pose, fit) {
     if (!pose || !fit.width || !fit.height) return;
 
@@ -261,6 +318,7 @@ window.createImageGallery = function ({
     trigger.focus({ preventScroll: true });
     // Capture the visible pose before the modal dismisses the stack's hover and focus styles.
     const pose = canAnimate && !reducedMotion.matches && source.naturalWidth && readStackPose(source);
+    freezeSources();
     viewSource(source);
     onOpen();
     document.documentElement.classList.add("is-gallery-open");
@@ -302,29 +360,24 @@ window.createImageGallery = function ({
     }
 
     const visibleImages = captureVisibleImages();
-    const before = artwork.getBoundingClientRect();
-    const controlBounds = controls.map((control) => control.getBoundingClientRect());
     const controlOpacities = controls.map(control => getComputedStyle(control).opacity);
     stopMotion();
     setArtwork(index);
     swapping = true;
 
     const duration = reducedMotion.matches ? 100 : 205;
-    const start = { opacity: 0 };
-    if (!reducedMotion.matches) {
-      const after = artwork.getBoundingClientRect();
-      const scale = Math.min(before.width / after.width, before.height / after.height);
-      start.transform = `scale(${scale})`;
-      controls.forEach((control, number) => {
-        const first = controlBounds[number];
-        const last = control.getBoundingClientRect();
-        const offset = `translate(${first.left - last.left}px, ${first.top - last.top}px)`;
-        play(control, [{ transform: offset, opacity: controlOpacities[number] }, { transform: "none", opacity: 1 }], duration);
-      });
-    }
+    // The controls keep their own fixed layout. Only recover their opacity if
+    // switching interrupted their opening fade; image ratios never move them.
+    controls.forEach((control, number) => {
+      if (Number(controlOpacities[number]) < 1) {
+        play(control, [{ opacity: controlOpacities[number] }, { opacity: 1 }], duration);
+      }
+    });
 
     fadeVisibleImages(visibleImages, duration);
-    completeMotion(play(artwork, [start, { opacity: 1, transform: "none" }], duration));
+    // Keep the new artwork opaque beneath the outgoing layers. Fading both
+    // sides exposes the backdrop halfway through even when their bounds match.
+    completeMotion(play(artwork, [{ opacity: 1 }, { opacity: 1 }], duration));
   }
 
   function closeGallery() {
@@ -356,7 +409,10 @@ window.createImageGallery = function ({
     if (!reducedMotion.matches && (gallery.dataset.input === "keyboard" || pointerReturns)) {
       opener.classList.add("is-gallery-returning");
     }
-    const target = !reducedMotion.matches && source.naturalWidth && stackFrame(readStackPose(source), fit);
+    if (!reducedMotion.matches && gallery.dataset.input === "pointer" && pointerReturns) {
+      opener.classList.add("is-gallery-pointer-returning");
+    }
+    const target = !reducedMotion.matches && source.naturalWidth && stackFrame(readReturnPose(source), fit);
     const start = gallery.classList.contains("is-morphing")
       ? { transform: getComputedStyle(transitionImage).transform, clipPath: getComputedStyle(transitionImage).clipPath }
       : settledFrame;
@@ -385,14 +441,19 @@ window.createImageGallery = function ({
 
   artwork.addEventListener("load", syncImageState);
   artwork.addEventListener("error", syncImageState);
+  nextButton?.addEventListener("click", event => {
+    if (collection.length < 2 || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    return selectArtwork(requestedIndex + 1, event.detail > 0);
+  });
   closeButton.addEventListener("click", closeGallery);
+  const isBackdropTarget = target => target === gallery || target === media;
   gallery.addEventListener("pointerdown", (event) => {
     gallery.dataset.input = "pointer";
     pointerPosition = { x: event.clientX, y: event.clientY };
-    pressedBackdrop = event.target === gallery;
+    pressedBackdrop = isBackdropTarget(event.target);
   });
   gallery.addEventListener("click", (event) => {
-    if (pressedBackdrop && event.target === gallery) closeGallery();
+    if (pressedBackdrop && isBackdropTarget(event.target)) closeGallery();
     pressedBackdrop = false;
   });
 
@@ -418,9 +479,11 @@ window.createImageGallery = function ({
     gallery.removeAttribute("data-gallery-ready");
     delete gallery.dataset.input;
     imageLink.hidden = true;
+    if (nextButton) nextButton.hidden = true;
     document.documentElement.classList.remove("is-gallery-open");
     opener?.focus({ preventScroll: true });
-    opener?.classList.remove("is-gallery-returning");
+    opener?.classList.remove("is-gallery-returning", "is-gallery-pointer-returning");
+    releaseSources();
     viewSource();
     opener = undefined;
     collection = [];
@@ -432,6 +495,8 @@ window.createImageGallery = function ({
   });
 
   function resetMotion() {
+    sourceReleaseMotions.forEach(animation => animation.cancel());
+    sourceReleaseMotions = [];
     if (!gallery.open) return;
     stopMotion();
     if (closing) gallery.close();

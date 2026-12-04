@@ -2,6 +2,11 @@
 html:has(.preview-gallery) { scrollbar-gutter: stable; }
 html.is-gallery-open { overflow: hidden; }
 img.is-viewed { visibility: hidden; }
+img.is-gallery-source-frozen {
+  transform: var(--gallery-stack-transform) !important;
+  transition: none !important;
+}
+img.is-gallery-source-releasing { transition: none !important; }
 .preview-gallery [hidden] { display: none !important; }
 .preview-gallery[data-input] :is(a, button, [tabindex="0"]):focus-visible {
   outline: none;
@@ -59,39 +64,83 @@ img.is-viewed { visibility: hidden; }
 }
 
 .preview-gallery__panel {
-  --gallery-fit-height: calc(100dvh - 2 * (var(--gallery-edge-y) + var(--gallery-control-size) + var(--gallery-gap)) - 19px);
-
   display: grid;
-  flex: none;
-  width: min(100%, clamp(152px, calc(var(--gallery-fit-height) * var(--gallery-ratio, 1)), 1320px));
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 1320px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--gallery-gap);
-  margin: auto;
+  margin-inline: auto;
 }
 
 .preview-gallery__header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
   min-height: var(--gallery-control-size);
 }
 
-.preview-gallery__header h2 { margin: 0; font-weight: 400; font-size: clamp(1rem, 2.3vw, 1.3125rem); line-height: 1.25; }
+.preview-gallery__header h2 { min-width: 0; margin: 0; padding-block: max(0px, calc((var(--gallery-control-size) - 1.25em) / 2)); font-weight: 400; font-size: clamp(1rem, 2.3vw, 1.3125rem); line-height: 1.25; overflow-wrap: anywhere; }
 
 .preview-gallery__media {
   position: relative;
   display: grid;
   place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+
+/* Only the artwork frame changes ratio. The header and thumbnail rows keep
+   their viewport positions, and the image hit area follows its visible bounds. */
+.preview-gallery__frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100cqw, calc(100cqh * var(--gallery-ratio, 1)));
   aspect-ratio: var(--gallery-ratio, 1);
 }
 
-.preview-gallery__media > img {
+.preview-gallery__frame > img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border-radius: 4px;
   object-fit: contain;
+}
+
+.preview-gallery__advance {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.preview-gallery[data-input="keyboard"] .preview-gallery__advance:focus-visible {
+  box-shadow: none;
+}
+.preview-gallery[data-input="keyboard"] .preview-gallery__advance:focus-visible::after {
+  content: "Next image \2192";
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--color-white, #fff);
+  color: var(--preview-text, var(--color-black));
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: var(--gallery-hover-shadow);
 }
 
 .preview-gallery:not([data-gallery-ready]) [data-gallery-active],
@@ -108,7 +157,7 @@ img.is-viewed { visibility: hidden; }
 
 .preview-gallery__transition[hidden] { display: none; }
 
-.preview-gallery__media a { padding: 10px; color: var(--preview-accent, var(--color-blue)); }
+.preview-gallery__media a { position: relative; z-index: 2; padding: 10px; color: var(--preview-accent, var(--color-blue)); }
 
 .preview-gallery__control, .preview-gallery__thumbnails button {
   display: grid;

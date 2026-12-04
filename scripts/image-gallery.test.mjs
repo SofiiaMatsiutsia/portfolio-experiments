@@ -20,7 +20,7 @@ function events(object = {}) {
   });
 }
 
-function harness({ reduced = false, animate = true, customAdapter = false, hover = true } = {}) {
+function harness({ reduced = false, animate = true, customAdapter = false, hover = true, imageCount = 3 } = {}) {
   const motions = [];
   const focusHistory = [];
   let now = 1000;
@@ -35,7 +35,13 @@ function harness({ reduced = false, animate = true, customAdapter = false, hover
     const attributes = new Map();
     const node = events({
       tagName: tag.toUpperCase(), dataset: {}, children: [], classList: classes(), hidden: false,
-      style: { setProperty(name, value) { this[name] = String(value); }, removeProperty(name) { delete this[name]; } },
+      style: {
+        priorities: {},
+        setProperty(name, value, priority = '') { this[name] = String(value); this.priorities[name] = priority; },
+        getPropertyValue(name) { return this[name] || ''; },
+        getPropertyPriority(name) { return this.priorities[name] || ''; },
+        removeProperty(name) { delete this[name]; delete this.priorities[name]; },
+      },
       bounds: { left: 200, top: 100, width: 300, height: 450, right: 500, bottom: 550 },
       setAttribute(name, value) { attributes.set(name, String(value)); },
       getAttribute(name) { return attributes.get(name) ?? null; },
@@ -81,20 +87,24 @@ function harness({ reduced = false, animate = true, customAdapter = false, hover
   gallery.showModal = function () { this.open = true; };
   gallery.close = function () { this.open = false; void this.emit('close'); };
   const panel = element(), title = element('h2'), close = element('button'), artwork = element('img');
-  const transition = element('img'), thumbnails = element(), status = element('p'), imageLink = element('a');
+  const media = element(), frame = element();
+  const transition = element('img'), thumbnails = element(), status = element('p'), imageLink = element('a'), next = element('button');
   imageLink.hidden = true;
+  next.hidden = true;
   transition.hidden = true;
   if (!animate) panel.animate = undefined;
   const parts = new Map([
     ['.preview-gallery__panel', panel], ['[data-gallery-title-output]', title], ['[data-gallery-close]', close],
+    ['.preview-gallery__media', media], ['.preview-gallery__frame', frame],
     ['[data-gallery-active]', artwork], ['.preview-gallery__transition', transition],
     ['[data-gallery-thumbnails]', thumbnails], ['[data-gallery-status]', status], ['[data-gallery-image-link]', imageLink],
+    ['[data-gallery-next]', next],
   ]);
   gallery.querySelector = selector => parts.get(selector) ?? null;
   const triggers = ['Silver studies', 'Forest studies'].map((name, group) => {
     const trigger = element('a');
     trigger.dataset.galleryTitle = name;
-    trigger.images = Array.from({ length: 3 }, (_, index) => {
+    trigger.images = Array.from({ length: imageCount }, (_, index) => {
       const image = element('img');
       image.src = `https://example.test/${group}-${index}.png`;
       image.alt = `${name}, image ${index + 1}`;
@@ -118,6 +128,7 @@ function harness({ reduced = false, animate = true, customAdapter = false, hover
     width: `${node.bounds.width}px`, height: `${node.bounds.height}px`, overflowX: 'visible',
     clipPath: node.style.clipPath || 'inset(0px 0px 0px 0px round 4px)',
     ...node.computed, ...node.computedStyle?.(),
+    ...(node.classList.contains('is-gallery-source-frozen') ? { transform: node.style['--gallery-stack-transform'] } : {}),
   });
   class DOMMatrixReadOnly {
     constructor(transform = '') {
@@ -131,7 +142,7 @@ function harness({ reduced = false, animate = true, customAdapter = false, hover
   const options = { gallery, onOpen() { opens++; }, onClose() { closes++; } };
   if (customAdapter) Object.assign(options, { triggers, getImages: trigger => trigger.images, getTitle: trigger => `Garden: ${trigger.dataset.galleryTitle}` });
   window.createImageGallery(options);
-  return { gallery, panel, title, close, artwork, transition, thumbnails, status, imageLink, triggers, root, preference, window, motions, focusHistory,
+  return { gallery, panel, title, close, media, frame, artwork, transition, thumbnails, status, imageLink, next, triggers, root, preference, window, motions, focusHistory,
     get focused() { return focused; }, get opens() { return opens; }, get closes() { return closes; },
     get outgoing() { return gallery.children.filter(child => child.className === 'preview-gallery__transition'); },
     advanceTime(milliseconds) { now += milliseconds; },
@@ -239,6 +250,172 @@ test('thumbnail selection updates the photo and arrow keys wrap immediately with
   assert.equal(h.status.textContent, 'Image 3 of 3');
 });
 
+test('activating the enlarged-image control advances, wraps, and keeps its collection and focus', async () => {
+  for (const options of [{}, { reduced: true }, { animate: false }]) {
+    const h = harness(options);
+    await h.clickImage(1, 2); h.finishMotion();
+    assert.equal(h.next.hidden, false);
+    h.next.focus();
+    await h.next.emit('click');
+    assert.equal(h.artwork.src, h.triggers[1].images[0].src);
+    assert.equal(h.gallery.open, true);
+    assert.equal(h.focused, h.next);
+    h.finishMotion();
+    const beforeKeyboard = h.motions.length;
+    await h.next.emit('click', { detail: 0 });
+    assert.equal(h.artwork.src, h.triggers[1].images[1].src);
+    assert.equal(h.motions.length, beforeKeyboard, 'native keyboard activation advances without motion');
+    await h.close.emit('click'); h.finishMotion();
+    assert.equal(h.next.hidden, true);
+  }
+});
+
+test('single-image galleries expose no next action and modified image clicks do not advance', async () => {
+  const single = harness({ imageCount: 1, animate: false });
+  await single.clickImage();
+  assert.equal(single.next.hidden, true);
+  await single.next.emit('click');
+  assert.equal(single.artwork.src, single.triggers[0].images[0].src);
+  assert.equal(single.gallery.open, true);
+
+  const h = harness({ animate: false });
+  await h.clickImage();
+  for (const modifier of [{ button: 1 }, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
+    await h.next.emit('click', modifier);
+    assert.equal(h.artwork.src, h.triggers[0].images[0].src);
+  }
+});
+
+test('image switching keeps the incoming image opaque beneath fading outgoing copies', async () => {
+  const h = harness();
+  await h.clickImage(); h.finishMotion();
+  h.triggers[0].images[1].naturalWidth = 1600;
+  h.triggers[0].images[1].naturalHeight = 900;
+  await h.next.emit('click');
+  const incoming = h.motions.findLast(motion => motion.target === h.artwork);
+  assert.ok(incoming.keyframes.every(frame => frame.opacity === 1 && frame.transform === undefined));
+  const outgoing = h.motions.findLast(motion => motion.target === h.outgoing[0]);
+  assert.equal(outgoing.keyframes[0].opacity, 1);
+  assert.equal(outgoing.keyframes.at(-1).opacity, 0);
+  assert.equal(Number(h.panel.style['--gallery-ratio']), 1600 / 900);
+});
+
+test('mixed-ratio image switching never animates the title, close control or thumbnail positions', async () => {
+  const h = harness();
+  await h.clickImage(); h.finishMotion();
+  const controls = [h.title, h.close, h.thumbnails];
+  const beforeSwitch = h.motions.length;
+  h.triggers[0].images[1].naturalWidth = 1600;
+  h.triggers[0].images[1].naturalHeight = 900;
+  await h.next.emit('click');
+  h.finishMotion();
+  h.triggers[0].images[2].naturalWidth = 600;
+  h.triggers[0].images[2].naturalHeight = 1200;
+  await h.next.emit('click');
+  const controlMotions = h.motions.slice(beforeSwitch).filter(motion => controls.includes(motion.target));
+  assert.ok(controlMotions.every(motion => motion.keyframes.every(frame => frame.transform === undefined)),
+    'changing artwork proportions cannot move any gallery control');
+  assert.equal(h.title.textContent, 'Silver studies');
+  assert.equal(h.gallery.open, true);
+});
+
+test('blank media-stage and dialog clicks close only when the pointer also starts on a blank target', async () => {
+  for (const [start, end] of [['gallery', 'gallery'], ['media', 'media'], ['gallery', 'media'], ['media', 'gallery']]) {
+    const h = harness({ animate: false });
+    await h.clickImage();
+    await h.gallery.emit('pointerdown', { target: h[start] });
+    await h.gallery.emit('click', { target: h[end] });
+    assert.equal(h.gallery.open, false, `${start} to ${end} dismisses the gallery`);
+    assert.equal(h.closes, 1);
+    assert.equal(h.focused, h.triggers[0]);
+  }
+
+  for (const [start, end] of [
+    ['frame', 'frame'], ['artwork', 'artwork'], ['next', 'next'], ['imageLink', 'imageLink'],
+    ['media', 'frame'], ['gallery', 'next'], ['frame', 'media'], ['next', 'gallery'],
+  ]) {
+    const h = harness({ animate: false });
+    await h.clickImage();
+    await h.gallery.emit('pointerdown', { target: h[start] });
+    await h.gallery.emit('click', { target: h[end] });
+    assert.equal(h.gallery.open, true, `${start} to ${end} preserves the gallery`);
+    assert.equal(h.closes, 0);
+  }
+});
+
+test('rapid enlarged-image activations follow the latest requested image while decoding', async () => {
+  const h = harness();
+  await h.clickImage(); h.finishMotion();
+  let releaseDecode;
+  h.thumbnails.children[1].firstElementChild.decode = () => new Promise(resolve => { releaseDecode = resolve; });
+  const first = h.next.emit('click');
+  await h.next.emit('click');
+  releaseDecode(); await first;
+  assert.equal(h.artwork.src, h.triggers[0].images[2].src);
+  await h.next.emit('click');
+  assert.equal(h.artwork.src, h.triggers[0].images[0].src);
+});
+
+test('source poses stay frozen through navigation and temporary return measurements', async () => {
+  const h = harness();
+  const [active, sibling] = h.triggers[0].images;
+  active.computed = { transform: 'matrix(1, 0, 0, 1, -40, -20)' };
+  sibling.computed = { transform: 'matrix(1, 0, 0, 1, 40, -20)' };
+  sibling.style.setProperty('--gallery-stack-transform', 'translateX(2px)', 'important');
+  await h.clickImage(); h.finishMotion();
+  assert.ok(h.triggers[0].images.every(image => image.classList.contains('is-gallery-source-frozen')));
+  active.computed = { transform: 'none' };
+  sibling.computed = { transform: 'none' };
+  await h.gallery.emit('keydown', { key: 'Escape' });
+  await h.gallery.emit('cancel');
+  const returning = h.motions.findLast(motion => motion.target === h.transition);
+  assert.match(returning.keyframes.at(-1).transform, /rotate\(0deg\)/);
+  assert.equal(active.style['--gallery-stack-transform'], 'matrix(1, 0, 0, 1, -40, -20)',
+    'measuring the resting destination restores the frozen pose before painting');
+  h.finishMotion();
+  assert.ok(h.triggers[0].images.every(image => !image.classList.contains('is-gallery-source-frozen')));
+  assert.equal(active.style.getPropertyValue('--gallery-stack-transform'), '');
+  assert.equal(sibling.style.getPropertyValue('--gallery-stack-transform'), 'translateX(2px)');
+  assert.equal(sibling.style.getPropertyPriority('--gallery-stack-transform'), 'important');
+  const settling = h.motions.findLast(motion => motion.target === sibling);
+  assert.equal(settling.keyframes[0].transform, 'matrix(1, 0, 0, 1, 40, -20)');
+  assert.equal(settling.keyframes.at(-1).transform, 'none');
+  assert.equal(h.motions.some(motion => motion.target === active), false,
+    'the active original is shown at the return destination without restarting its motion');
+  settling.finish();
+});
+
+test('releasing frozen sources settles the destination before restoring the active original', async () => {
+  const h = harness();
+  const [active, sibling] = h.triggers[0].images;
+  const expanded = 'matrix(.9396926207859084, .3420201433256687, -.3420201433256687, .9396926207859084, -40, -20)';
+  for (const image of [active, sibling]) image.computed = { transform: expanded };
+  await h.clickImage(); h.finishMotion();
+  let activeSettledWhileHidden = false;
+  for (const image of [active, sibling]) {
+    let settled = false;
+    image.computed = {};
+    image.computedStyle = () => {
+      if (!h.gallery.open && image.classList.contains('is-gallery-source-releasing')) {
+        settled = true;
+        if (image === active) activeSettledWhileHidden = image.classList.contains('is-viewed');
+        return { transform: 'none' };
+      }
+      return { transform: h.gallery.open || settled ? 'none' : expanded };
+    };
+  }
+  await h.gallery.emit('keydown', { key: 'Escape' });
+  await h.gallery.emit('cancel');
+  h.finishMotion();
+  assert.equal(activeSettledWhileHidden, true, 'the active source reaches its final CSS pose before becoming visible');
+  assert.equal(active.computedStyle().transform, 'none', 'the restored original remains at the settled destination');
+  const settling = h.motions.findLast(motion => motion.target === sibling);
+  assert.equal(settling.keyframes[0].transform, expanded);
+  assert.equal(settling.keyframes.at(-1).transform, 'none', 'siblings settle toward the final CSS destination, not a transition start');
+  assert.ok([active, sibling].every(image => !image.classList.contains('is-gallery-source-releasing')));
+  settling.finish();
+});
+
 test('close unlocks the page, clears the modal and restores focus and page hooks', async () => {
   const h = harness();
   await h.clickImage(); h.finishMotion();
@@ -323,6 +500,7 @@ test('failed image loading exposes its original file link', async () => {
   assert.equal(h.imageLink.hidden, false);
   assert.equal(h.imageLink.href, h.triggers[0].images[1].src);
   assert.equal(h.gallery.hasAttribute('data-gallery-ready'), false);
+  assert.equal(h.next.hidden, true, 'a failed image exposes its file link without an overlapping next action');
 });
 
 test('originals stay hidden while their gallery copies are visible and restore when those copies settle', async () => {
@@ -367,6 +545,9 @@ test('a pointer thumbnail interrupts opening immediately while preserving the vi
   assert.equal(h.motions.findLast(motion => motion.target === outgoing).keyframes[0].opacity, .8);
   assert.equal(h.motions.findLast(motion => motion.target === h.title).keyframes[0].opacity, '.3',
     'partially revealed controls do not jump to full opacity');
+  assert.ok(h.motions.filter(motion => [h.title, h.close, h.thumbnails].includes(motion.target))
+    .every(motion => motion.keyframes.every(frame => frame.transform === undefined)),
+    'recovering partially revealed controls never translates them');
   assert.equal(h.triggers[0].images[0].classList.contains('is-viewed'), true,
     'interrupting opening does not expose the original underneath its fading morph');
   assert.equal(h.triggers[0].images[2].classList.contains('is-viewed'), true);
@@ -383,7 +564,7 @@ test('rapid pointer selections preserve both crossfade layers without extending 
   const firstIncoming = h.motions.findLast(motion => motion.target === h.artwork);
   const firstOutgoing = h.outgoing[0];
   firstOutgoing.computed = { opacity: '.65' };
-  h.artwork.computed = { opacity: '.35' };
+  h.artwork.computed = { opacity: '1' };
   h.artwork.bounds = { left: 210, top: 115, width: 280, height: 420, right: 490, bottom: 535 };
   h.advanceTime(60);
   await h.thumbnails.children[2].emit('click');
@@ -396,7 +577,7 @@ test('rapid pointer selections preserve both crossfade layers without extending 
   const oldFade = h.motions.findLast(motion => motion.target === oldPhoto);
   const middleFade = h.motions.findLast(motion => motion.target === middlePhoto);
   assert.equal(oldFade.keyframes[0].opacity, .65);
-  assert.equal(middleFade.keyframes[0].opacity, .35);
+  assert.equal(middleFade.keyframes[0].opacity, 1, 'the opaque underlay is preserved as the next outgoing layer');
   assert.equal(oldFade.options.duration, 145, 'an older photo retains its original fade deadline');
   assert.equal(middleFade.options.duration, 205);
   assert.equal(middlePhoto.style.left, '210px');
@@ -441,8 +622,37 @@ test('pointer closing expands the return pose only when hover will land on the o
     await h.gallery.emit('pointerdown', { target: h.close, clientX, clientY: 150 });
     await h.close.emit('click');
     assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), expected);
+    assert.equal(h.triggers[0].classList.contains('is-gallery-pointer-returning'), expected);
     h.finishMotion();
     assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), false);
+    assert.equal(h.triggers[0].classList.contains('is-gallery-pointer-returning'), false);
+  }
+});
+
+test('Garden pointer return pose is measured for hover and cleared when keyboard closing takes over', async () => {
+  for (const keyboardClose of [false, true]) {
+    const h = harness();
+    const trigger = h.triggers[0];
+    const source = trigger.images[0];
+    source.computedStyle = () => ({
+      transform: trigger.classList.contains('is-gallery-pointer-returning')
+        ? 'matrix(.9396926207859084, .3420201433256687, -.3420201433256687, .9396926207859084, 0, 0)'
+        : 'none',
+    });
+    await h.clickImage(); h.finishMotion();
+    await h.gallery.emit('pointerdown', { target: h.gallery, clientX: 250, clientY: 150 });
+    if (keyboardClose) {
+      await h.gallery.emit('keydown', { key: 'Escape' });
+      await h.gallery.emit('cancel');
+    } else {
+      await h.gallery.emit('click');
+    }
+    const returning = h.motions.findLast(motion => motion.target === h.transition);
+    assert.match(returning.keyframes.at(-1).transform, keyboardClose ? /rotate\(0deg\)/ : /rotate\(20deg\)/);
+    assert.equal(trigger.classList.contains('is-gallery-pointer-returning'), !keyboardClose);
+    await h.window.emit('resize');
+    assert.equal(h.gallery.open, false);
+    assert.equal(trigger.classList.contains('is-gallery-pointer-returning'), false);
   }
 });
 
@@ -460,7 +670,9 @@ test('Escape, resize and reduced-motion changes clear source and return markers 
     }
     assert.equal(h.gallery.open, false, interrupt);
     assert.equal(h.triggers[0].classList.contains('is-gallery-returning'), false, interrupt);
+    assert.equal(h.triggers[0].classList.contains('is-gallery-pointer-returning'), false, interrupt);
     assert.ok(h.triggers[0].images.every(image => !image.classList.contains('is-viewed')), interrupt);
+    assert.ok(h.triggers[0].images.every(image => !image.classList.contains('is-gallery-source-frozen')), interrupt);
     assert.equal(h.outgoing.length, 0, interrupt);
     assert.ok(h.motions.every(motion => motion.playState !== 'running'), interrupt);
     assert.equal(h.closes, 1, interrupt);
