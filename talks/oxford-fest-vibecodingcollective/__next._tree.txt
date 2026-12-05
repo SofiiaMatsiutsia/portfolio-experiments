@@ -1,4 +1,4 @@
-:HL["/talks/oxford-fest-vibecodingcollective/_next/static/css/f28acb0c70391b5d.css","style"]
-:HL["/talks/oxford-fest-vibecodingcollective/_next/static/css/60a058f8f0f4d427.css","style"]
+:HL["/talks/oxford-fest-vibecodingcollective/_next/static/css/cdd8be0f53337b86.css","style"]
+:HL["/talks/oxford-fest-vibecodingcollective/_next/static/css/e75f8f8b90779d50.css","style"]
 1:[["children",{"s":"__PAGE__","h":160}]]
-0:{"b":"Bsg00cbWeoo4WqnDfF4cx","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"6YS9zx3QgqHR12QlKMOXT","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
